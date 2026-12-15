@@ -409,7 +409,7 @@ async function live(){
     if(!lt||lt.KRW!==krw[n]||lt.USD!==usd[n]){ ticks.push({t,KRW:krw[n],USD:usd[n]}); if(ticks.length>720) ticks.shift(); }
     liveOK=true; renderHead(); renderBasket(); draw();
     setStatus(true,`<b>LIVE</b> ${t} 기준`);
-  }catch(e){ liveOK=false; setStatus(false,'실시간 연결 끊김 · 저장된 환율 '+dates[dates.length-1].replace(/-/g,'.')+' 기준'); }
+  }catch(e){ liveOK=false; console.error('live',e); setStatus(false,'실시간 연결 끊김 ('+((e&&e.message)||e)+') · 저장된 환율 '+dates[dates.length-1].replace(/-/g,'.')+' 기준'); }
 }
 live(); setInterval(live,5000);
 setInterval(()=>{ if(!liveOK) refresh(); },600000);

@@ -90,7 +90,7 @@ canvas{display:block;width:100%;height:100%;touch-action:pan-y}
     </div>
     <div class="tools">
       <div class="seg" id="rangeSeg" role="group" aria-label="기간">
-        <button data-r="7">1주</button><button data-r="30">1개월</button><button data-r="91">3개월</button><button data-r="182">6개월</button><button data-r="365" aria-pressed="true">1년</button><button data-r="1826">5년</button><button data-r="0">전체</button>
+        <button data-r="-1">실시간</button><button data-r="7">1주</button><button data-r="30">1개월</button><button data-r="91">3개월</button><button data-r="182">6개월</button><button data-r="365" aria-pressed="true">1년</button><button data-r="1826">5년</button><button data-r="0">전체</button>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <label class="chk"><input type="checkbox" id="maChk" checked>이동평균 20</label>
@@ -144,7 +144,7 @@ h2{margin:0 0 4px;font-size:15px;font-weight:600}
 <style>
 .foot{color:var(--mute);font-size:12px;line-height:1.7;margin:18px 2px 8px}
 </style>
-<p class="foot">빵디 값 = 기준일 대비 바구니 통화의 달러 가치 변화(비중 가중 평균) × 기준 가격으로 계산해요. 환율은 유럽중앙은행 기준 환율(Frankfurter)을 열 때마다 불러와요. 같은 날짜면 누가 열어도 같은 값이고, 환율이 하루에 한 번 갱신돼서 차트의 점도 하루에 하나씩 찍혀요. 캔들은 1개월 이하는 일 단위, 3개월~1년은 주 단위, 그 이상은 월 단위로 묶어요. 디스코드 서버 안에서 쓰는 참고용 시세예요.</p>
+<p class="foot">빵디 값 = 기준일 대비 바구니 통화의 달러 가치 변화(비중 가중 평균) × 기준 가격으로 계산해요. 지난 날짜의 환율은 유럽중앙은행 기준 환율(Frankfurter), 오늘의 환율은 Coinbase 환율 API에서 5초마다 불러와요. 같은 시각이면 누가 열어도 같은 시세가 보여요. 실시간 차트는 이 페이지를 열어 둔 시점부터 쌓여요. 캔들은 1개월 이하는 일 단위, 3개월~1년은 주 단위, 그 이상은 월 단위로 묶어요. 디스코드 서버 안에서 쓰는 참고용 시세예요.</p>
 
 </div>
 
@@ -174,6 +174,8 @@ Object.keys(SEED.r).forEach(c=>R[c]=SEED.r[c].slice());
 /* 빵디 값에 영향을 주는 비중과 기준 가격은 고정값이에요. 누가 열어도 같은 값이 나와요. */
 const weights=Object.freeze(Object.assign({},DEF_W)), baseKRW=DEF_BASE;
 let cur='KRW', range=365, ctype='line', showMA=true;
+let ticks=[], liveOK=false;
+const isC=()=>ctype==='candle'&&range>=0;
 function save(){}
 
 /* ---------- 계산 ---------- */
@@ -228,7 +230,7 @@ function resize(){ DPR=Math.min(window.devicePixelRatio||1,2); W=box.clientWidth
 new ResizeObserver(resize).observe(box);
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function niceTicks(lo,hi,n){ const span=hi-lo||1; const raw=span/n; const p=Math.pow(10,Math.floor(Math.log10(raw))); const f=raw/p; const st=(f<1.5?1:f<3?2:f<7?5:10)*p; const a=Math.ceil(lo/st)*st, o=[]; for(let v=a;v<=hi+1e-9;v+=st) o.push(v); return o; }
-function dlabel(d,long){ const [y,m,dd]=d.split('-'); return long?`${y}.${m}.${dd}`:(range>370||range===0?`${y.slice(2)}.${m}`:`${+m}/${+dd}`); }
+function dlabel(d,long){ if(d.indexOf('-')<0) return d; const [y,m,dd]=d.split('-'); return long?`${y}.${m}.${dd}`:(range>370||range===0?`${y.slice(2)}.${m}`:`${+m}/${+dd}`); }
 
 function draw(){
   if(!W) return;
@@ -236,8 +238,8 @@ function draw(){
   const [s,e]=view(); const ser=series();
   const padL=8,padR=70,padT=14,padB=26;
   const cw=W-padL-padR, ch=H-padT-padB;
-  const useC=ctype==='candle'; let data;
-  if(useC){ data=candles(s,e); } else { data=[]; for(let i=s;i<=e;i++) data.push({i,d:dates[i],c:ser[i]}); }
+  const useC=isC(); let data;
+  if(range<0){ data=ticks.map(p=>({i:-1,d:p.t,c:p[cur]})); if(!data.length) data=[{i:-1,d:'',c:ser[ser.length-1]}]; if(data.length<2) data.push(data[0]); } else if(useC){ data=candles(s,e); } else { data=[]; for(let i=s;i<=e;i++) data.push({i,d:dates[i],c:ser[i]}); }
   const m20=ma(ser,20);
   let lo=Infinity,hi=-Infinity;
   data.forEach(p=>{ const a=useC?p.l:p.c, b=useC?p.h:p.c; if(a<lo)lo=a; if(b>hi)hi=b; if(showMA&&m20[p.i]!=null){lo=Math.min(lo,m20[p.i]);hi=Math.max(hi,m20[p.i]);} });
@@ -292,8 +294,8 @@ function draw(){
 }
 function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
 function showTip(p,x,y){
-  const useC=ctype==='candle'; const ser=series();
-  const prev=p.i>0?ser[p.i-1]:p.c; const ch=(useC?p.c-p.o:p.c-prev), base=useC?p.o:prev; const pc=base?ch/base*100:0;
+  const useC=isC(); const ser=series();
+  const prev=range<0?(ticks.length?ticks[0][cur]:p.c):(p.i>0?ser[p.i-1]:p.c); const ch=(useC?p.c-p.o:p.c-prev), base=useC?p.o:prev; const pc=base?ch/base*100:0;
   let h=`<div class="d">${dlabel(p.d,1)}${useC&&p.d2!==p.d?' ~ '+dlabel(p.d2,1):''}</div>`;
   if(useC) h+=`시 ${fmt(p.o)}<br>고 ${fmt(p.h)}<br>저 ${fmt(p.l)}<br>종 <b>${fmt(p.c)}</b>`; else h+=`<b>${money(p.c)}</b>`;
   h+=`<br><span class="${cls(ch)}">${arrow(ch)} ${pct(pc)}</span>`;
@@ -303,7 +305,7 @@ function showTip(p,x,y){
 }
 function setHover(clientX){
   if(!geo||!pts.length) return;
-  const r=cv.getBoundingClientRect(); const x=clientX-r.left; const useC=ctype==='candle';
+  const r=cv.getBoundingClientRect(); const x=clientX-r.left; const useC=isC();
   let k=useC?Math.floor((x-geo.padL)/geo.cw*pts.length):Math.round((x-geo.padL)/geo.cw*(pts.length-1));
   k=Math.max(0,Math.min(pts.length-1,k)); if(k!==hover){hover=k; draw();}
 }
@@ -324,8 +326,9 @@ function renderHead(){
   document.getElementById('chg').innerHTML=`<span class="${cls(d)}">${arrow(d)} ${fmt(Math.abs(d))} (${pct(dp)})</span><span style="color:var(--mute);font-weight:400">전일 대비</span>`;
   const o=cur==='KRW'?'USD':'KRW'; const ov=(o==='KRW'?krw:usd)[n-1];
   document.getElementById('alt').innerHTML=`${o==='KRW'?'원화로':'달러로'}<b>${money(ov,o)}</b>`;
-  const [s,e]=view(); let hi=-Infinity,lo=Infinity; for(let i=s;i<=e;i++){hi=Math.max(hi,ser[i]);lo=Math.min(lo,ser[i]);}
-  const rc=(ser[e]-ser[s])/ser[s]*100; const rn=range===0?'전체':({7:'1주',30:'1개월',91:'3개월',182:'6개월',365:'1년',1826:'5년'})[range];
+  const [s,e]=view(); let hi=-Infinity,lo=Infinity, first=ser[s], lastv=ser[e];
+  if(range<0&&ticks.length){ const tv=ticks.map(q=>q[cur]); hi=Math.max(...tv); lo=Math.min(...tv); first=tv[0]; lastv=tv[tv.length-1]; } else { for(let i=s;i<=e;i++){hi=Math.max(hi,ser[i]);lo=Math.min(lo,ser[i]);} }
+  const rc=(lastv-first)/first*100; const rn=range<0?'실시간':range===0?'전체':({7:'1주',30:'1개월',91:'3개월',182:'6개월',365:'1년',1826:'5년'})[range];
   const rate=R.KRW[n-1];
   document.getElementById('stats').innerHTML=
    `<div><span>${rn} 변동</span><b class="${cls(rc)}">${pct(rc)}</b></div><div><span>${rn} 최고</span><b>${money(hi)}</b></div><div><span>${rn} 최저</span><b>${money(lo)}</b></div><div><span>달러/원 환율</span><b>${rate.toLocaleString('ko-KR',{maximumFractionDigits:2})}원</b></div>`;
@@ -393,7 +396,23 @@ async function refresh(){
     compute(); renderHead(); renderBasket(); draw(); showStatus();
   }catch(e){}
 }
-setInterval(refresh,600000);
+const CB='https://api.coinbase.com/v2/exchange-rates?currency=USD';
+async function live(){
+  try{
+    const j=await fx(CB); const rr=j.data.rates, rates={};
+    for(const c of SYMS){ const v=parseFloat(rr[c]); if(!(v>0)) throw new Error('rate'); rates[c]=v; }
+    const today=new Date().toISOString().slice(0,10), last=dates[dates.length-1];
+    applyRates(today>last?today:last,rates);
+    compute();
+    const n=dates.length-1, lt=ticks[ticks.length-1];
+    const t=new Date().toLocaleTimeString('ko-KR',{hour12:false});
+    if(!lt||lt.KRW!==krw[n]||lt.USD!==usd[n]){ ticks.push({t,KRW:krw[n],USD:usd[n]}); if(ticks.length>720) ticks.shift(); }
+    liveOK=true; renderHead(); renderBasket(); draw();
+    setStatus(true,`<b>LIVE</b> ${t} 기준`);
+  }catch(e){ liveOK=false; setStatus(false,'실시간 연결 끊김 · 저장된 환율 '+dates[dates.length-1].replace(/-/g,'.')+' 기준'); }
+}
+live(); setInterval(live,5000);
+setInterval(()=>{ if(!liveOK) refresh(); },600000);
 })();
 </script>
 </body>

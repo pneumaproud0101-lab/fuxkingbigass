@@ -397,10 +397,15 @@ async function refresh(){
   }catch(e){}
 }
 const CB='https://api.coinbase.com/v2/exchange-rates?currency=USD';
+async function getLive(){
+  const errs=[];
+  try{ const j=await fx(CB), rr=j.data.rates, rates={}; for(const c of SYMS){ const v=parseFloat(rr[c]); if(!(v>0)) throw new Error('rate'); rates[c]=v; } return {rates,src:'Coinbase'}; }catch(e){ errs.push('Coinbase '+((e&&e.message)||e)); }
+  try{ const j=await fx('https://api.coingecko.com/api/v3/exchange_rates'), rr=j.rates, u=rr.usd.value, rates={}; for(const c of SYMS){ const v=rr[c.toLowerCase()].value/u; if(!(v>0)) throw new Error('rate'); rates[c]=v; } return {rates,src:'CoinGecko'}; }catch(e){ errs.push('CoinGecko '+((e&&e.message)||e)); }
+  throw new Error(errs.join(' / '));
+}
 async function live(){
   try{
-    const j=await fx(CB); const rr=j.data.rates, rates={};
-    for(const c of SYMS){ const v=parseFloat(rr[c]); if(!(v>0)) throw new Error('rate'); rates[c]=v; }
+    const {rates,src}=await getLive();
     const today=new Date().toISOString().slice(0,10), last=dates[dates.length-1];
     applyRates(today>last?today:last,rates);
     compute();
@@ -408,7 +413,7 @@ async function live(){
     const t=new Date().toLocaleTimeString('ko-KR',{hour12:false});
     if(!lt||lt.KRW!==krw[n]||lt.USD!==usd[n]){ ticks.push({t,KRW:krw[n],USD:usd[n]}); if(ticks.length>720) ticks.shift(); }
     liveOK=true; renderHead(); renderBasket(); draw();
-    setStatus(true,`<b>LIVE</b> ${t} 기준`);
+    setStatus(true,`<b>LIVE</b> ${t} 기준 · ${src}`);
   }catch(e){ liveOK=false; console.error('live',e); setStatus(false,'실시간 연결 끊김 ('+((e&&e.message)||e)+') · 저장된 환율 '+dates[dates.length-1].replace(/-/g,'.')+' 기준'); }
 }
 live(); setInterval(live,5000);
